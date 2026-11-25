@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "id": "sellhelper",
+  "version": "${version}",
+  "name": "SellHelper",
+  "description": "Automation helper for selling items on FunTime /ah",
+  "license": "MIT",
+  "environment": "client",
+  "entrypoints": { "client": ["com.sellhelper.SellHelperMod"] },
+  "depends": {
+    "fabricloader": ">=${loader_version}",
+    "fabric-api": "*",
+    "minecraft": "~1.21.4",
+    "java": ">=21"
+  }
+}
