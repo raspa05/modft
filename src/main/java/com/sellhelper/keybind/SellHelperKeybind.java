@@ -1,20 +1,23 @@
 package com.sellhelper.keybind;
 
-import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
-import net.minecraft.client.option.KeyBinding;
-import net.minecraft.client.util.InputUtil;
-import org.lwjgl.glfw.GLFW;
+import com.mojang.blaze3d.platform.InputConstants;
+import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
+import net.minecraft.client.KeyMapping;
+import net.minecraft.resources.Identifier;
 
 public class SellHelperKeybind {
 
-    public static KeyBinding TOGGLE;
+    public static KeyMapping TOGGLE;
+
+    private static final KeyMapping.Category CATEGORY =
+            KeyMapping.Category.register(Identifier.fromNamespaceAndPath("sellhelper", "sellhelper"));
 
     public static void register() {
-        TOGGLE = KeyBindingHelper.registerKeyBinding(new KeyBinding(
+        TOGGLE = KeyMappingHelper.registerKeyMapping(new KeyMapping(
                 "key.sellhelper.toggle",
-                InputUtil.Type.KEYSYM,
-                GLFW.GLFW_KEY_UNKNOWN,
-                "category.sellhelper"
+                InputConstants.Type.KEYBOARD,          // SDL: KEYSYM больше не существует
+                InputConstants.UNKNOWN.getValue(),     // по умолчанию не назначена, как и было
+                CATEGORY
         ));
     }
 }

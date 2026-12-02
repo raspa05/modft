@@ -20,7 +20,7 @@ public class SellHelperMod implements ClientModInitializer {
         SellHelperHud.register(logic);
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
-            while (SellHelperKeybind.TOGGLE.wasPressed()) logic.toggle();
+            while (SellHelperKeybind.TOGGLE.consumeClick()) logic.toggle();
         });
 
         ClientReceiveMessageEvents.CHAT.register(

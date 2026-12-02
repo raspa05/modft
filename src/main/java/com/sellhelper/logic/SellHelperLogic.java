@@ -1,20 +1,20 @@
 package com.sellhelper.logic;
 
 import com.sellhelper.config.SellHelperConfig;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gui.screen.ingame.GenericContainerScreen;
-import net.minecraft.client.gui.screen.ingame.HandledScreen;
-import net.minecraft.client.gui.screen.ingame.InventoryScreen;
-import net.minecraft.entity.player.PlayerInventory;
-import net.minecraft.item.ItemStack;
-import net.minecraft.network.packet.c2s.play.UpdateSelectedSlotC2SPacket;
-import net.minecraft.registry.Registries;
-import net.minecraft.screen.PlayerScreenHandler;
-import net.minecraft.screen.ScreenHandler;
-import net.minecraft.screen.slot.Slot;
-import net.minecraft.screen.slot.SlotActionType;
-import net.minecraft.text.Text;
-import net.minecraft.util.Identifier;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
+import net.minecraft.client.gui.screens.inventory.ContainerScreen;
+import net.minecraft.client.gui.screens.inventory.InventoryScreen;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.protocol.game.ServerboundSetCarriedItemPacket;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.inventory.ContainerInput;
+import net.minecraft.world.inventory.InventoryMenu;
+import net.minecraft.world.inventory.Slot;
+import net.minecraft.world.item.ItemStack;
 
 import java.awt.*;
 import java.awt.image.BufferedImage;
@@ -89,14 +89,14 @@ public class SellHelperLogic {
 
     private void runCycle() {
         if (!active.get()) { cycleRunning.set(false); return; }
-        MinecraftClient client = MinecraftClient.getInstance();
+        Minecraft client = Minecraft.getInstance();
         client.execute(() -> {
             if (client.player == null || !active.get()) { cycleRunning.set(false); return; }
             SellHelperConfig cfg = SellHelperConfig.get();
-            PlayerInventory inv = client.player.getInventory();
-            int selSlot = inv.selectedSlot;
+            Inventory inv = client.player.getInventory();
+            int selSlot = inv.getSelectedSlot();
 
-            ItemStack mainHand = inv.getStack(selSlot);
+            ItemStack mainHand = inv.getItem(selSlot);
             if (isTarget(mainHand, cfg) && mainHand.getCount() >= cfg.amount) {
                 justRestocked = false;
                 handleSplit(selSlot, mainHand.getCount(), cfg);
@@ -104,7 +104,7 @@ public class SellHelperLogic {
             }
             for (int i = 0; i < 9; i++) {
                 if (i == selSlot) continue;
-                ItemStack s = inv.getStack(i);
+                ItemStack s = inv.getItem(i);
                 if (isTarget(s, cfg) && s.getCount() >= cfg.amount) {
                     justRestocked = false;
                     final int slot = i, count = s.getCount();
@@ -113,7 +113,7 @@ public class SellHelperLogic {
                 }
             }
             for (int i = 9; i <= 35; i++) {
-                ItemStack s = inv.getStack(i);
+                ItemStack s = inv.getItem(i);
                 if (isTarget(s, cfg) && s.getCount() >= cfg.amount) {
                     justRestocked = false;
                     int free = findFreeHotbarSlot(inv);
@@ -137,32 +137,32 @@ public class SellHelperLogic {
 
     private void splitStack(int hotbarSlot, int count, int amount, Runnable callback) {
         runOnMain(() -> {
-            MinecraftClient client = MinecraftClient.getInstance();
-            if (client.player == null || !(client.currentScreen instanceof InventoryScreen)) { cycleRunning.set(false); return; }
-            PlayerScreenHandler handler = client.player.playerScreenHandler;
+            Minecraft client = Minecraft.getInstance();
+            if (client.player == null || !(client.gui.screen() instanceof InventoryScreen)) { cycleRunning.set(false); return; }
+            InventoryMenu menu = client.player.inventoryMenu;
             int emptySlot = -1;
             for (int i = 9; i <= 35; i++)
-                if (handler.slots.get(i).getStack().isEmpty()) { emptySlot = i; break; }
+                if (menu.slots.get(i).getItem().isEmpty()) { emptySlot = i; break; }
             if (emptySlot == -1) {
-                client.currentScreen.close();
+                client.gui.screen().onClose();
                 SellHelperConfig cfg = SellHelperConfig.get();
                 scheduleAfter(() -> doFailback(cfg), rnd(150, 350));
                 return;
             }
             int idx = 36 + hotbarSlot;
-            client.interactionManager.clickSlot(handler.syncId, idx, 0, SlotActionType.PICKUP, client.player);
+            client.gameMode.handleContainerInput(menu.containerId, idx, 0, ContainerInput.PICKUP, client.player);
             for (int i = 0; i < (count - amount); i++)
-                client.interactionManager.clickSlot(handler.syncId, emptySlot, 1, SlotActionType.PICKUP, client.player);
-            client.interactionManager.clickSlot(handler.syncId, idx, 0, SlotActionType.PICKUP, client.player);
+                client.gameMode.handleContainerInput(menu.containerId, emptySlot, 1, ContainerInput.PICKUP, client.player);
+            client.gameMode.handleContainerInput(menu.containerId, idx, 0, ContainerInput.PICKUP, client.player);
         });
         scheduleAfter(callback, rnd(150, 300));
     }
 
     private void doSell(SellHelperConfig cfg) {
         runOnMain(() -> {
-            MinecraftClient client = MinecraftClient.getInstance();
+            Minecraft client = Minecraft.getInstance();
             if (client.player == null) return;
-            client.player.networkHandler.sendChatCommand("ah sell " + cfg.price);
+            client.player.connection.sendCommand("ah sell " + cfg.price);
         });
         scheduleAfter(() -> {
             cycleRunning.set(false);
@@ -172,26 +172,26 @@ public class SellHelperLogic {
 
     private void openInventory(Runnable callback) {
         runOnMain(() -> {
-            MinecraftClient client = MinecraftClient.getInstance();
-            if (client.player != null) client.setScreen(new InventoryScreen(client.player));
+            Minecraft client = Minecraft.getInstance();
+            if (client.player != null) client.gui.setScreen(new InventoryScreen(client.player));
         });
         scheduleAfter(callback, rnd(200, 400));
     }
 
     private void closeInventory(Runnable callback) {
         runOnMain(() -> {
-            MinecraftClient client = MinecraftClient.getInstance();
-            if (client.currentScreen != null) client.currentScreen.close();
+            Minecraft client = Minecraft.getInstance();
+            if (client.gui.screen() != null) client.gui.screen().onClose();
         });
         scheduleAfter(callback, rnd(150, 350));
     }
 
     private void switchHotbarSlot(int slot, Runnable callback) {
         runOnMain(() -> {
-            MinecraftClient client = MinecraftClient.getInstance();
+            Minecraft client = Minecraft.getInstance();
             if (client.player == null) return;
-            client.player.getInventory().selectedSlot = slot;
-            client.player.networkHandler.sendPacket(new UpdateSelectedSlotC2SPacket(slot));
+            client.player.getInventory().setSelectedSlot(slot);
+            client.player.connection.send(new ServerboundSetCarriedItemPacket(slot));
         });
         scheduleAfter(callback, rnd(100, 200));
     }
@@ -199,11 +199,11 @@ public class SellHelperLogic {
     private void moveInvToHotbar(int invSlot, int hotbarSlot, Runnable callback) {
         openInventory(() -> {
             runOnMain(() -> {
-                MinecraftClient client = MinecraftClient.getInstance();
-                if (client.player == null || !(client.currentScreen instanceof InventoryScreen)) { cycleRunning.set(false); return; }
-                PlayerScreenHandler handler = client.player.playerScreenHandler;
-                client.interactionManager.clickSlot(handler.syncId, invSlot, 0, SlotActionType.PICKUP, client.player);
-                client.interactionManager.clickSlot(handler.syncId, 36 + hotbarSlot, 0, SlotActionType.PICKUP, client.player);
+                Minecraft client = Minecraft.getInstance();
+                if (client.player == null || !(client.gui.screen() instanceof InventoryScreen)) { cycleRunning.set(false); return; }
+                InventoryMenu menu = client.player.inventoryMenu;
+                client.gameMode.handleContainerInput(menu.containerId, invSlot, 0, ContainerInput.PICKUP, client.player);
+                client.gameMode.handleContainerInput(menu.containerId, 36 + hotbarSlot, 0, ContainerInput.PICKUP, client.player);
             });
             scheduleAfter(() -> closeInventory(callback), rnd(100, 300));
         });
@@ -211,14 +211,14 @@ public class SellHelperLogic {
 
     private void doRestock(SellHelperConfig cfg) {
         runOnMain(() -> {
-            MinecraftClient client = MinecraftClient.getInstance();
-            if (client.player != null && active.get()) client.player.networkHandler.sendChatCommand("clan storage");
+            Minecraft client = Minecraft.getInstance();
+            if (client.player != null && active.get()) client.player.connection.sendCommand("clan storage");
         });
         waitForStorageScreen(25, () -> takeStacks(cfg, 0), () -> {
             runOnMain(() -> {
-                MinecraftClient client = MinecraftClient.getInstance();
+                Minecraft client = Minecraft.getInstance();
                 if (client.player != null)
-                    client.player.sendMessage(Text.literal("[SellHelper] Не удалось открыть /clan storage — останавливаюсь."), false);
+                    client.player.sendSystemMessage(Component.literal("[SellHelper] Не удалось открыть /clan storage — останавливаюсь."));
             });
             doAllSold();
         });
@@ -227,9 +227,9 @@ public class SellHelperLogic {
     private void waitForStorageScreen(int retriesLeft, Runnable onOpen, Runnable onFail) {
         scheduleAfter(() -> {
             if (!active.get()) { cycleRunning.set(false); return; }
-            MinecraftClient client = MinecraftClient.getInstance();
+            Minecraft client = Minecraft.getInstance();
             boolean[] open = {false};
-            client.execute(() -> open[0] = client.currentScreen instanceof GenericContainerScreen);
+            client.execute(() -> open[0] = client.gui.screen() instanceof ContainerScreen);
             scheduleAfter(() -> {
                 if (open[0]) onOpen.run();
                 else if (retriesLeft <= 0) onFail.run();
@@ -242,20 +242,20 @@ public class SellHelperLogic {
         if (!active.get()) { cycleRunning.set(false); return; }
         if (taken >= cfg.storageStacks) { finishRestock(taken); return; }
         runOnMain(() -> {
-            MinecraftClient client = MinecraftClient.getInstance();
-            if (client.player == null || !(client.currentScreen instanceof GenericContainerScreen screen)) {
+            Minecraft client = Minecraft.getInstance();
+            if (client.player == null || !(client.gui.screen() instanceof ContainerScreen screen)) {
                 scheduleAfter(() -> finishRestock(taken), rnd(100, 200));
                 return;
             }
-            ScreenHandler handler = screen.getScreenHandler();
+            AbstractContainerMenu menu = screen.getMenu();
             int targetSlot = -1;
-            for (int i = 0; i < handler.slots.size(); i++) {
-                Slot slot = handler.slots.get(i);
-                if (slot.inventory instanceof PlayerInventory) continue;
-                if (isTarget(slot.getStack(), cfg)) { targetSlot = i; break; }
+            for (int i = 0; i < menu.slots.size(); i++) {
+                Slot slot = menu.slots.get(i);
+                if (slot.container instanceof Inventory) continue;
+                if (isTarget(slot.getItem(), cfg)) { targetSlot = i; break; }
             }
             if (targetSlot < 0) { scheduleAfter(() -> finishRestock(taken), rnd(150, 300)); return; }
-            client.interactionManager.clickSlot(handler.syncId, targetSlot, 0, SlotActionType.QUICK_MOVE, client.player);
+            client.gameMode.handleContainerInput(menu.containerId, targetSlot, 0, ContainerInput.QUICK_MOVE, client.player);
             scheduleAfter(() -> takeStacks(cfg, taken + 1), rnd(200, 450));
         });
     }
@@ -287,8 +287,8 @@ public class SellHelperLogic {
         awaitingBalance = true;
         balanceRequestedAt = System.currentTimeMillis();
         runOnMain(() -> {
-            MinecraftClient client = MinecraftClient.getInstance();
-            if (client.player != null && active.get()) client.player.networkHandler.sendChatCommand("bal");
+            Minecraft client = Minecraft.getInstance();
+            if (client.player != null && active.get()) client.player.connection.sendCommand("bal");
         });
     }
 
@@ -304,10 +304,10 @@ public class SellHelperLogic {
 
     private void sendInvest(long amount) {
         runOnMain(() -> {
-            MinecraftClient client = MinecraftClient.getInstance();
+            Minecraft client = Minecraft.getInstance();
             if (client.player != null && active.get()) {
-                client.player.networkHandler.sendChatCommand("clan invest " + amount);
-                client.player.sendMessage(Text.literal("[SellHelper] Инвест: " + amount), false);
+                client.player.connection.sendCommand("clan invest " + amount);
+                client.player.sendSystemMessage(Component.literal("[SellHelper] Инвест: " + amount));
             }
         });
     }
@@ -391,13 +391,13 @@ public class SellHelperLogic {
         SellHelperConfig cfg = SellHelperConfig.get();
         if (cfg.ahResell == 1) {
             runOnMain(() -> {
-                MinecraftClient client = MinecraftClient.getInstance();
-                if (client.player != null && active.get()) client.player.networkHandler.sendChatCommand("ah resell");
+                Minecraft client = Minecraft.getInstance();
+                if (client.player != null && active.get()) client.player.connection.sendCommand("ah resell");
             });
         } else {
             runOnMain(() -> {
-                MinecraftClient client = MinecraftClient.getInstance();
-                if (client.player != null && active.get()) client.player.networkHandler.sendChatCommand("ah");
+                Minecraft client = Minecraft.getInstance();
+                if (client.player != null && active.get()) client.player.connection.sendCommand("ah");
             });
             waitForScreenThenClick(46, 10, () ->
                 waitForScreenThenClick(52, 10, () ->
@@ -407,13 +407,13 @@ public class SellHelperLogic {
 
     private void waitForScreenThenClick(int slot, int retriesLeft, Runnable callback) {
         scheduleAfter(() -> {
-            MinecraftClient client = MinecraftClient.getInstance();
+            Minecraft client = Minecraft.getInstance();
             boolean[] clicked = {false};
             client.execute(() -> {
-                if (client.currentScreen instanceof HandledScreen<?> screen) {
-                    ScreenHandler handler = screen.getScreenHandler();
-                    if (handler.slots.size() > slot) {
-                        client.interactionManager.clickSlot(handler.syncId, slot, 0, SlotActionType.PICKUP, client.player);
+                if (client.gui.screen() instanceof AbstractContainerScreen<?> screen) {
+                    AbstractContainerMenu menu = screen.getMenu();
+                    if (menu.slots.size() > slot) {
+                        client.gameMode.handleContainerInput(menu.containerId, slot, 0, ContainerInput.PICKUP, client.player);
                         clicked[0] = true;
                     }
                 }
@@ -453,16 +453,16 @@ public class SellHelperLogic {
 
     private boolean isTarget(ItemStack stack, SellHelperConfig cfg) {
         if (stack.isEmpty()) return false;
-        Identifier id = Registries.ITEM.getId(stack.getItem());
+        Identifier id = BuiltInRegistries.ITEM.getKey(stack.getItem());
         return id.toString().equals(cfg.itemId);
     }
 
-    private int findFreeHotbarSlot(PlayerInventory inv) {
-        for (int i = 0; i < 9; i++) if (inv.getStack(i).isEmpty()) return i;
+    private int findFreeHotbarSlot(Inventory inv) {
+        for (int i = 0; i < 9; i++) if (inv.getItem(i).isEmpty()) return i;
         return -1;
     }
 
-    private void runOnMain(Runnable task) { MinecraftClient.getInstance().execute(task); }
+    private void runOnMain(Runnable task) { Minecraft.getInstance().execute(task); }
 
     private void scheduleAfter(Runnable task, long delayMs) {
         scheduler.schedule(task, delayMs, TimeUnit.MILLISECONDS);

@@ -1,40 +1,34 @@
 package com.sellhelper.hud;
 
 import com.sellhelper.logic.SellHelperLogic;
-import net.fabricmc.fabric.api.client.rendering.v1.HudLayerRegistrationCallback;
-import net.fabricmc.fabric.api.client.rendering.v1.IdentifiedLayer;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.util.Identifier;
+import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
+import net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements;
+import net.minecraft.client.Minecraft;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
 
 public class SellHelperHud {
 
+    // кэшируем, чтобы не аллоцировать каждый кадр
+    private static final Component LABEL = Component.literal("\u2714 SellHelper Active");
+
     public static void register(SellHelperLogic logic) {
-        HudLayerRegistrationCallback.EVENT.register(layeredDrawer ->
-                layeredDrawer.attachLayerAfter(
-                        IdentifiedLayer.CROSSHAIR,
-                        Identifier.of("sellhelper", "overlay"),
-                        (drawContext, tickCounter) -> {
-                            if (!logic.isActive()) return;
+        HudElementRegistry.attachElementAfter(
+                VanillaHudElements.CROSSHAIR,
+                Identifier.fromNamespaceAndPath("sellhelper", "overlay"),
+                (graphics, tickDelta) -> {
+                    if (!logic.isActive()) return;
 
-                            MinecraftClient client = MinecraftClient.getInstance();
-                            if (client.getWindow() == null) return;
+                    Minecraft client = Minecraft.getInstance();
+                    // новый HUD-API сам не скрывает элемент при F1 — проверяем вручную
+                    if (client.player == null || client.gui.hud.isHidden()) return;
 
-                            int screenWidth  = client.getWindow().getScaledWidth();
-                            int screenHeight = client.getWindow().getScaledHeight();
+                    // 100 px правее центра прицела, по вертикали по центру
+                    int x = graphics.guiWidth()  / 2 + 100;
+                    int y = graphics.guiHeight() / 2 - 4;
 
-                            // 100 px right of crosshair centre, vertically centred
-                            int x = screenWidth  / 2 + 100;
-                            int y = screenHeight / 2 - 4;
-
-                            drawContext.drawTextWithShadow(
-                                    client.textRenderer,
-                                    "\u2714 SellHelper Active",
-                                    x, y,
-                                    0x55FF55  // bright green
-                            );
-                        }
-                )
+                    graphics.text(client.font, LABEL, x, y, 0xFF55FF55, true); // ARGB с 1.21.6!
+                }
         );
     }
 }
-
